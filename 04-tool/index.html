@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Калькулятор рабочих дней 2027</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.4rem; }
+  label { display: block; margin: 1rem 0 .25rem; }
+  input, button { font: inherit; padding: .5rem; box-sizing: border-box; }
+  input { width: 100%; }
+  button { margin-top: 1.25rem; width: 100%; cursor: pointer; }
+  #result { margin-top: 1.25rem; font-size: 1.5rem; font-weight: 600; min-height: 2.25rem; text-align: center; }
+  footer { margin-top: 2rem; font-size: .9rem; opacity: .7; }
+</style>
+</head>
+<body>
+<h1>Калькулятор рабочих дней, 2027 год</h1>
+
+<label for="start">Дата начала</label>
+<input id="start" type="date">
+
+<label for="end">Дата окончания</label>
+<input id="end" type="date">
+
+<button id="calc" type="button">Посчитать</button>
+
+<div id="result"></div>
+
+<footer>Вариант 641F</footer>
+
+<script>
+"use strict";
+
+// Государственные праздники
+const HOLIDAYS = [
+  "2027-01-01", "2027-03-08", "2027-03-10", "2027-03-21", "2027-05-09",
+  "2027-05-17", "2027-09-01", "2027-10-01", "2027-12-08"
+];
+// Перенесённые выходные
+const MOVED_DAYS_OFF = [
+  "2027-03-11", "2027-03-22", "2027-05-10", "2027-09-02", "2027-12-09"
+];
+// Рабочие субботы
+const WORKING_SATURDAYS = ["2027-03-20", "2027-09-11", "2027-12-04"];
+// Выходные дни компании
+const COMPANY_DAYS_OFF = ["2027-05-25", "2027-06-08", "2027-07-21", "2027-11-03"];
+
+const DAYS_OFF = new Set([...HOLIDAYS, ...MOVED_DAYS_OFF, ...COMPANY_DAYS_OFF]);
+const WORKING = new Set(WORKING_SATURDAYS);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function toUTC(value) {
+  const [y, m, d] = value.split("-").map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+function isWorkingDay(time) {
+  const date = new Date(time);
+  const key = date.toISOString().slice(0, 10);
+  if (WORKING.has(key)) return true;
+  if (DAYS_OFF.has(key)) return false;
+  const weekday = date.getUTCDay(); // 0 — воскресенье, 6 — суббота
+  return weekday !== 0 && weekday !== 6;
+}
+
+function calculate(start, end) {
+  // Пустая или неполная дата тоже не проходит эту проверку
+  if (!start.startsWith("2027-") || !end.startsWith("2027-")) {
+    return "Даты должны быть в пределах 2027 года";
+  }
+  const from = toUTC(start);
+  const to = toUTC(end);
+  if (to < from) return "Дата окончания раньше даты начала";
+
+  let count = 0;
+  for (let t = from; t <= to; t += DAY_MS) {
+    if (isWorkingDay(t)) count++;
+  }
+  return String(count);
+}
+
+document.getElementById("calc").addEventListener("click", () => {
+  document.getElementById("result").textContent = calculate(
+    document.getElementById("start").value,
+    document.getElementById("end").value
+  );
+});
+</script>
+</body>
+</html>
