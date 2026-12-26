@@ -1,0 +1,99 @@
+name: Ежедневная сводка заявок
+
+on:
+  schedule:
+    - cron: "0 14 * * *"  # 14:00 UTC = 19:00 по Ташкенту
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autopilot
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Посчитать сводку
+        env:
+          FEED_URL: https://lamis.badboyidrisov.workers.dev/practice/feed/66c3b4b8ceb6165783a7f02a234261db/today.json
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.request
+          from collections import Counter
+          from datetime import date
+          from pathlib import Path
+
+          # Порядок в списке алфавитный: при равенстве побеждает первая.
+          CATEGORIES = ["Вывоз мусора", "Канцелярия", "Кондиционеры", "Мебель",
+                        "Сантехника", "Уборка", "Электрика"]
+
+
+          def norm(value):
+              return str(value).strip().casefold()
+
+
+          def download(url):
+              request = urllib.request.Request(url, headers={"User-Agent": "lamis-autopilot"})
+              for attempt in range(1, 4):
+                  try:
+                      with urllib.request.urlopen(request, timeout=30) as response:
+                          return json.load(response)
+                  except Exception as error:
+                      if attempt == 3:
+                          raise
+                      print(f"Попытка {attempt} не удалась: {error}")
+                      time.sleep(10)
+
+
+          feed = download(os.environ["FEED_URL"])
+          day = date.fromisoformat(feed["date"]).isoformat()
+
+          unique = {}
+          for item in feed["requests"]:
+              unique.setdefault(item["id"], item)  # остаётся первая запись
+          items = list(unique.values())
+
+          done = sum(norm(i["status"]) == "выполнена" for i in items)
+          active = [i for i in items if norm(i["status"]) != "отменена"]
+
+          names = {norm(c): c for c in CATEGORIES}
+          counts = Counter(names[norm(i["category"])] for i in active)
+          top = max(CATEGORIES, key=lambda c: counts[c])
+          total = round(sum(i["cost"] for i in active if i["cost"] is not None))
+
+          report = Path("07-autopilot/reports") / f"{day}.md"
+          report.parent.mkdir(parents=True, exist_ok=True)
+          report.write_text(
+              f"Дата: {day}\n"
+              f"Всего заявок: {len(items)}\n"
+              f"Выполнено: {done}\n"
+              f"Самая частая категория: {top}\n"
+              f"Сумма расходов: {total} сум\n",
+              encoding="utf-8",
+          )
+          print(report.read_text(encoding="utf-8"))
+          PY
+
+      - name: Сохранить сводку
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add 07-autopilot/reports
+          if git diff --cached --quiet; then
+            echo "Сводка не изменилась, коммит не нужен."
+            exit 0
+          fi
+          git commit -m "Сводка заявок за день"
+          git pull --rebase origin main
+          git push origin HEAD:main
